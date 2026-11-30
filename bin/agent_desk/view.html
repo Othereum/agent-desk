@@ -21,8 +21,19 @@
 html, body { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--text); font: 14px/1.55 system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif; }
 button { font: inherit; color: inherit; }
-.app { display: grid; grid-template-columns: 340px 1fr; height: 100vh; }
+.app { display: grid; grid-template-columns: 340px 1fr; height: 100vh; position: relative; }
 aside { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+/* The panel button floats at one spot, pinned, collapsed or peeking; the first row of the list leaves room for it. */
+.side { position: absolute; top: 15px; left: 6px; z-index: 6; width: 30px; height: 30px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; }
+.side:hover { color: var(--accent); border-color: var(--line); background: var(--bg); }
+#desk { margin-left: 30px; width: calc(100% - 30px); }
+.rail { display: none; background: var(--panel); border-right: 1px solid var(--line); }
+/* Collapsed, the list peeks over the page instead of pushing it, so the text being read does not reflow. */
+.app.collapsed { grid-template-columns: 42px 1fr; }
+.app.collapsed .rail { display: block; }
+.app.collapsed aside { position: absolute; top: 0; bottom: 0; left: 0; width: min(340px, 100%); z-index: 5; visibility: hidden; opacity: 0; transform: translateX(-8px); transition: opacity .12s, transform .12s, visibility 0s .12s; }
+.app.peek aside { visibility: visible; opacity: 1; transform: none; transition: opacity .12s, transform .12s; box-shadow: 4px 0 24px rgba(0, 0, 0, .18); }
+.app.collapsed .doc { margin: 0 auto; }
 .tools { padding: 12px; border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
 .tools input { width: 100%; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
 .seg { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
@@ -58,8 +69,10 @@ main { overflow-y: auto; min-width: 0; }
 .props dd > .st:first-child { margin-left: 0; }
 .props code { font-size: 12px; }
 .copy { margin-left: 6px; padding: 0 6px; font-size: 11px; line-height: 18px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--muted); cursor: pointer; vertical-align: 1px; }
-.copy:hover { color: var(--accent); border-color: var(--accent); }.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: 16px 0 4px; }
-.tabs button { border: 0; background: transparent; padding: 6px 12px; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--muted); }
+.copy:hover { color: var(--accent); border-color: var(--accent); }
+/* The baseline is a shadow, not a border, so the tab underline can cover it inside the scrolling box. */
+.tabs { display: flex; gap: 2px; box-shadow: inset 0 -1px 0 var(--line); margin: 16px 0 4px; overflow-x: auto; scrollbar-width: thin; }
+.tabs button { flex: none; white-space: nowrap; border: 0; background: transparent; padding: 6px 12px; cursor: pointer; border-bottom: 2px solid transparent; color: var(--muted); }
 .tabs button.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
 .tabs button:disabled { opacity: .45; cursor: default; }
 .warn { background: var(--warn-bg); color: var(--warn); padding: 8px 12px; border-radius: 6px; margin: 12px 0; font-size: 13px; }
@@ -80,18 +93,18 @@ main { overflow-y: auto; min-width: 0; }
 .dochead { display: flex; gap: 12px; align-items: center; margin: 12px 0; font-size: 13px; }
 .dochead .back { border: 0; background: transparent; padding: 0; cursor: pointer; color: var(--accent); font: inherit; }
 .dochead a { color: var(--muted); margin-left: auto; }
-@media (max-width: 760px) {
-  .app { grid-template-columns: 1fr; grid-template-rows: 45vh 1fr; }
-  aside { border-right: 0; border-bottom: 1px solid var(--line); }
+@media (max-width: 860px) {
   .doc { padding: 16px; }
 }
 </style>
 </head>
 <body>
-<div class="app">
+<div class="app" id="app">
+  <button class="side" id="side"></button>
+  <div class="rail"></div>
   <aside>
     <div class="tools">
-      <select id="desk" title="Desk" hidden></select>
+      <select id="desk" title="Desk"></select>
       <input id="q" type="search" placeholder="Search titles and IDs" autocomplete="off">
       <div class="seg" id="filter">
         <button data-f="open">Open</button><button data-f="closed">Closed</button><button data-f="all">All</button>
@@ -281,11 +294,10 @@ function order(a, b) {
   return (rank(a) - rank(b)) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
 }
 
-// The desk picker appears only when there is another desk to switch to.
 function renderDesks() {
   const box = $("#desk");
-  box.hidden = !data || data.desks.length < 2;
-  if (box.hidden) return;
+  if (!data) return;
+  box.disabled = !data.desks.length;
   box.innerHTML = data.desks.map((d) => `<option value="${esc(d.name)}"${d.name === desk ? " selected" : ""}>${esc(d.name)}</option>`).join("");
 }
 $("#desk").addEventListener("change", (e) => showDesk(e.target.value));
@@ -328,6 +340,80 @@ $("#filter").addEventListener("click", (e) => {
   store.set("filter", filter);
   renderFilter();
   renderList();
+});
+
+// ---------------------------------------------------------------- side panel
+
+// Collapsed, the list stays hidden behind a rail and peeks out while the pointer is over the rail or the list.
+// A narrow window shows it collapsed whatever the saved choice, which comes back once the window is wide again;
+// pinning there would leave too little room for the task.
+const narrow = matchMedia("(max-width: 860px)");
+let collapsed = store.get("collapsed", false), pointerIn = false, peekTimer = 0, peekWant = null;
+const folded = () => collapsed || narrow.matches;
+const peeking = () => $("#app").classList.contains("peek");
+
+function setCollapsed(v) {
+  collapsed = v;
+  store.set("collapsed", v);
+  layoutSide();
+}
+
+function layoutSide() {
+  setPeek(false);
+  $("#app").classList.toggle("collapsed", folded());
+  $("#side").textContent = folded() ? "»" : "«";
+  $("#side").title = narrow.matches ? "Show the task list (Ctrl+B)" : collapsed ? "Keep the task list open (Ctrl+B)" : "Hide the task list (Ctrl+B)";
+}
+narrow.addEventListener("change", layoutSide);
+
+// Opened from the keyboard the pointer may be anywhere, so the search box's focus holds the peek.
+function peekSearch() {
+  if (folded()) setPeek(true);
+  $("#q").focus();
+  $("#q").select();
+}
+
+function setPeek(v) {
+  clearTimeout(peekTimer);
+  peekWant = null;
+  $("#app").classList.toggle("peek", v);
+}
+
+// Focus in the search box or the desk picker holds the peek: the picker's dropdown lies outside the page,
+// so moving onto it would otherwise close the list under it.
+const holdsFocus = () => document.activeElement === $("#q") || document.activeElement === $("#desk");
+
+function schedulePeek() {
+  const want = folded() && (pointerIn || holdsFocus());
+  if (want === peeking()) { clearTimeout(peekTimer); peekWant = null; return; }
+  if (want === peekWant) return;
+  clearTimeout(peekTimer);
+  peekWant = want;
+  peekTimer = setTimeout(() => setPeek(want), want ? 150 : 300);
+}
+
+document.addEventListener("mouseover", (e) => { pointerIn = !!e.target.closest("aside, .rail, .side"); schedulePeek(); });
+document.addEventListener("focusout", () => setTimeout(schedulePeek));
+$("#side").addEventListener("click", () => { if (narrow.matches) setPeek(!peeking()); else setCollapsed(!collapsed); });
+$("#desk").addEventListener("change", (e) => { if (folded()) e.target.blur(); });
+
+function closePeek() {
+  document.activeElement.blur();
+  if (!pointerIn) setPeek(false);
+}
+
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b") {
+    e.preventDefault();
+    if (!narrow.matches) setCollapsed(!collapsed);
+    else if (peeking()) closePeek();
+    else peekSearch();
+  } else if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest("input, select, textarea")) {
+    e.preventDefault();
+    peekSearch();
+  } else if (e.key === "Escape" && peeking()) {
+    closePeek();
+  }
 });
 
 // ---------------------------------------------------------------- task
@@ -543,6 +629,7 @@ function taskLinks(s) {
 }
 
 renderFilter();
+layoutSide();
 tick();
 setInterval(tick, POLL_MS);
 </script>
