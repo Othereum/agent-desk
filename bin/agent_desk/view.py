@@ -307,6 +307,9 @@ def serve(root: Path, current: str | None, state: Path | None = None, replace: b
 
 def make_handler(root: Path, current: str | None, token: str):
     page = PAGE_FILE.read_text(encoding="utf-8").replace("__POLL_MS__", str(POLL_MS)).encode("utf-8")
+    # Hash the code together with reading the page: hashed at the first ping instead, a page changed
+    # in between would be reported as the code being served, and the stale server would be reused.
+    fingerprint = code_fingerprint().encode("ascii")
     prefix = f"/{token}/"
 
     class Handler(BaseHTTPRequestHandler):
@@ -328,7 +331,7 @@ def make_handler(root: Path, current: str | None, token: str):
                 if route == "":
                     return self.send(200, page, "text/html; charset=utf-8")
                 if route == "api/ping":
-                    return self.send(200, code_fingerprint().encode("ascii"), "text/plain")
+                    return self.send(200, fingerprint, "text/plain")
                 if route == "api/stop":
                     self.send(200, b"ok", "text/plain")
                     threading.Thread(target=self.server.shutdown, daemon=True).start()
