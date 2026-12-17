@@ -91,7 +91,11 @@ main { overflow-y: auto; min-width: 0; }
 .md blockquote { border-left: 3px solid var(--line); padding-left: 12px; color: var(--muted); }
 .md a { color: var(--accent); }
 .md hr { border: 0; border-top: 1px solid var(--line); }
-.files a { display: block; padding: 3px 0; color: var(--accent); }
+.files a { display: block; padding: 3px 0 3px 14px; color: var(--accent); }
+.files .dir { display: block; border: 0; background: transparent; padding: 3px 0; cursor: pointer; color: var(--muted); font: inherit; text-align: left; }
+.files .dir::before { content: "▸"; display: inline-block; width: 14px; }
+.files .dir.on::before { content: "▾"; }
+.files .sub { margin-left: 5px; padding-left: 14px; border-left: 1px solid var(--line); }
 .dochead { display: flex; gap: 12px; align-items: center; margin: 12px 0; font-size: 13px; }
 .dochead .back { border: 0; background: transparent; padding: 0; cursor: pointer; color: var(--accent); font: inherit; }
 .dochead a { color: var(--muted); margin-left: auto; }
@@ -128,6 +132,8 @@ let data = null, desk = null, filter = store.get("filter", "open"), query = "";
 let sel = null, tab = "state.md", taskData = null, desksText = "", taskText = "", offline = false, busy = false;
 // doc: the Markdown attachment shown in the Files tab; docText: null while loading, false if it is gone
 let doc = null, docText = null, inDoc = false;
+// openDirs: the Files tab's expanded folders (paths under files/); folders start collapsed for each task
+let openDirs = new Set();
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -187,11 +193,11 @@ function parseHash(h) {
   return m && { desk: m[1], id: m[2], doc: m[3] || null };
 }
 
-function taskHash() {
-  return "#" + enc(sel.desk) + "/" + enc(sel.id) + (doc ? "/files/" + enc(doc) : "");
-}
+const docHash = (name) => "#" + enc(sel.desk) + "/" + enc(sel.id) + "/files/" + name.split("/").map(enc).join("/");
 
-const docHash = (name) => "#" + enc(sel.desk) + "/" + enc(sel.id) + "/files/" + enc(name);
+function taskHash() {
+  return doc ? docHash(doc) : "#" + enc(sel.desk) + "/" + enc(sel.id);
+}
 const isMd = (name) => /\.(md|markdown)$/i.test(name);
 
 function pickInitial() {
@@ -234,6 +240,7 @@ function select(deskName, id, replace, name = null) {
   desk = deskName;
   store.set("desk", deskName);
   sel = { desk: deskName, id };
+  openDirs = new Set();
   tab = name ? "files" : "state.md";
   doc = name;
   docText = null;
@@ -432,6 +439,7 @@ function renderTask() {
     return;
   }
   const scroll = main.scrollTop;
+  if (doc) revealDirs(doc);
   const taskLink = (x) => `<a href="#${enc(sel.desk)}/${enc(x.id)}" title="${esc(x.id)}">${esc(x.title || x.id)}</a>`;
   const rows = [["Status", statusHtml(t)], ["ID", `<code>${esc(t.id)}</code><button class="copy" data-copy="${esc(t.id)}" title="Copy the task ID">Copy</button>`]];
   if (t.parent) { const p = findTask(sel.desk, t.parent); rows.push(["Parent", p ? taskLink(p) : esc(t.parent)]); }
@@ -450,7 +458,7 @@ function renderTask() {
   }).join("") + (att.length ? `<button data-tab="files" class="${tab === "files" ? "on" : ""}">Files (${att.length})</button>` : "");
   if (!taskData) body += '<div class="placeholder">Loading…</div>';
   else if (tab === "files" && doc) body += docView();
-  else if (tab === "files") body += '<div class="files">' + att.map((n) => attachmentLink(n, esc(n))).join("") + "</div>";
+  else if (tab === "files") body += `<div class="files">${fileTree(att)}</div>`;
   else if (taskData.files[tab] === null) body += `<div class="placeholder">No ${esc(tab)}.</div>`;
   else body += `<div class="md">${md(taskData.files[tab])}</div>`;
 
@@ -466,6 +474,32 @@ function fileUrl(name) {
 // Markdown attachments open inside the viewer; anything else opens raw in a new tab.
 function attachmentLink(name, text) {
   return isMd(name) ? `<a href="${docHash(name)}">${text}</a>` : `<a href="${fileUrl(name)}" target="_blank" rel="noopener">${text}</a>`;
+}
+
+// Attachment paths (`/`-separated, sorted) as a tree: each folder's subfolders, then its files.
+function fileTree(paths) {
+  const root = { dirs: new Map(), files: [] };
+  for (const p of paths) {
+    const parts = p.split("/");
+    let node = root;
+    for (const d of parts.slice(0, -1)) {
+      if (!node.dirs.has(d)) node.dirs.set(d, { dirs: new Map(), files: [] });
+      node = node.dirs.get(d);
+    }
+    node.files.push(p);
+  }
+  const render = (node, prefix) => [...node.dirs.keys()].sort().map((d) => {
+    const path = prefix + d, on = openDirs.has(path);
+    return `<button class="dir${on ? " on" : ""}" data-dir="${esc(path)}">${esc(d)}/</button>`
+      + (on ? `<div class="sub">${render(node.dirs.get(d), path + "/")}</div>` : "");
+  }).join("") + node.files.map((p) => attachmentLink(p, esc(p.split("/").pop()))).join("");
+  return render(root, "");
+}
+
+// The folders holding an open attachment are expanded, so Back to Files shows where it is.
+function revealDirs(name) {
+  const parts = name.split("/");
+  for (let i = 1; i < parts.length; i++) openDirs.add(parts.slice(0, i).join("/"));
 }
 
 function docView() {
@@ -504,6 +538,13 @@ $("#main").addEventListener("click", (e) => {
     return;
   }
   if (e.target.closest("button.back")) { closeDoc(); return; }
+  const dir = e.target.closest("button.dir");
+  if (dir) {
+    const path = dir.dataset.dir;
+    if (!openDirs.delete(path)) openDirs.add(path);
+    renderTask();
+    return;
+  }
   const a = e.target.closest('a[href^="#"]');
   if (a) {
     e.preventDefault();
@@ -607,12 +648,24 @@ function inline(s) {
 function link(url, text) {
   const raw = url.replace(/&amp;/g, "&");
   if (/^(https?:|mailto:)/i.test(raw)) return `<a href="${url}" target="_blank" rel="noopener noreferrer">${text}</a>`;
-  const rel = raw.replace(/^\.\//, "");
-  // Inside an attachment, a bare relative name points at a sibling in files/.
-  let name = rel.startsWith("files/") ? rel.slice(6) : inDoc && /^[^:#/?]+$/.test(rel) ? rel : null;
-  if (!sel || !name) return text;
-  try { name = decodeURIComponent(name); } catch (e) {}
-  return attachmentLink(name, text);
+  const name = sel && attachmentPath(raw.replace(/^\.\//, ""));
+  return name ? attachmentLink(name, text) : text;
+}
+
+// The path under files/ a relative link points at: files/... from the task folder, and inside an
+// attachment any other relative path from that attachment's folder. null when it leaves files/.
+function attachmentPath(rel) {
+  let base;
+  if (rel.startsWith("files/")) { base = []; rel = rel.slice(6); }
+  else if (inDoc) base = doc.split("/").slice(0, -1);
+  else return null;
+  if (/[:#?]/.test(rel) || rel.startsWith("/")) return null;
+  try { rel = decodeURIComponent(rel); } catch (e) {}
+  for (const part of rel.split("/")) {
+    if (part === "..") { if (!base.length) return null; base.pop(); }
+    else if (part && part !== ".") base.push(part);
+  }
+  return base.length ? base.join("/") : null;
 }
 
 // Task IDs of the same desk written in the records become links, outside tags and existing links.

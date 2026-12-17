@@ -100,6 +100,14 @@ class Server(unittest.TestCase):
         self.assertEqual(task["attachments"], ["trace.txt"])
         self.assertEqual(self.get("/tok/file?desk=myapp&id=261016-login&name=trace.txt"), (200, b"evidence"))
 
+    def test_attachments_in_subfolders(self):
+        (self.task / "files" / "shots" / "v2").mkdir(parents=True)
+        (self.task / "files" / "shots" / "v2" / "a.png").write_bytes(b"png")
+        task = json.loads(self.get("/tok/api/task?desk=myapp&id=261016-login")[1])
+        self.assertEqual(task["attachments"], ["shots/v2/a.png", "trace.txt"])
+        self.assertEqual(self.get("/tok/file?desk=myapp&id=261016-login&name=shots/v2/a.png"), (200, b"png"))
+        self.assertEqual(self.get("/tok/file?desk=myapp&id=261016-login&name=shots/../trace.txt")[0], 404)
+
     def test_page_and_live_reads(self):
         code, body = self.get("/tok/")
         self.assertEqual(code, 200)

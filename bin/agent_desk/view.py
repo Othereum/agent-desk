@@ -161,9 +161,15 @@ def task_files_json(task_dir: Path) -> dict:
             except DeskError:
                 pass
         files[name] = text
-    attachments_dir = task_dir / FILES_DIR
-    attachments = sorted(p.name for p in attachments_dir.iterdir() if p.is_file()) if attachments_dir.is_dir() else []
-    return {"files": files, "attachments": attachments, "strays": stray_files(Task(task_dir, {}))}
+    return {"files": files, "attachments": list(attachments(task_dir)), "strays": stray_files(Task(task_dir, {}))}
+
+
+def attachments(task_dir: Path) -> dict[str, Path]:
+    """The task's attachment files keyed by their path under files/ (subfolders included, `/`-separated), sorted."""
+    folder = task_dir / FILES_DIR
+    if not folder.is_dir():
+        return {}
+    return dict(sorted((p.relative_to(folder).as_posix(), p) for p in folder.rglob("*") if p.is_file()))
 
 
 # ---------------------------------------------------------------- starting
@@ -344,9 +350,7 @@ def make_handler(root: Path, current: str | None, token: str):
                 if route == "api/task":
                     return self.send_json(task_files_json(task_dir))
                 if route == "file":
-                    folder = task_dir / FILES_DIR
-                    path = next((p for p in folder.iterdir() if p.is_file() and p.name == arg("name")), None) \
-                        if folder.is_dir() else None
+                    path = attachments(task_dir).get(arg("name"))
                     if path is None:
                         return self.send(404, b"no such file", "text/plain")
                     kind = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
