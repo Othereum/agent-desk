@@ -71,9 +71,15 @@ main { overflow-y: auto; min-width: 0; }
 .props dd > .st:first-child { margin-left: 0; }
 .props code { font-size: 12px; }
 .copy { margin-left: 6px; padding: 0 6px; font-size: 11px; line-height: 18px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--muted); cursor: pointer; vertical-align: 1px; }
-.copy:hover { color: var(--accent); border-color: var(--accent); }
-/* The baseline is a shadow, not a border, so the tab underline can cover it inside the scrolling box. */
-.tabs { display: flex; gap: 2px; box-shadow: inset 0 -1px 0 var(--line); margin: 16px 0 4px; overflow-x: auto; scrollbar-width: thin; }
+.copy:hover, .barid:hover .copy { color: var(--accent); border-color: var(--accent); }
+/* The baseline is a shadow, not a border, so the tab underline can cover it. --top is the offline banner's height. */
+.bar { position: sticky; top: var(--top, 0px); z-index: 1; display: flex; align-items: center; gap: 12px; background: var(--bg); box-shadow: inset 0 -1px 0 var(--line); margin: 16px 0 4px; }
+.tabs { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+/* The ID gives way first in a narrow window; only at its minimum width do the tabs start to scroll. */
+.barid { display: none; flex: 0 1000 auto; min-width: 110px; margin-left: auto; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; align-items: center; }
+.bar.showid .barid { display: flex; }
+.barid code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.barid .copy { flex: none; }
 .tabs button { flex: none; white-space: nowrap; border: 0; background: transparent; padding: 6px 12px; cursor: pointer; border-bottom: 2px solid transparent; color: var(--muted); }
 .tabs button.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
 .tabs button:disabled { opacity: .45; cursor: default; }
@@ -463,8 +469,30 @@ function renderTask() {
   else body += `<div class="md">${md(taskData.files[tab])}</div>`;
 
   main.innerHTML = banner + `<div class="doc"><div class="head"><h1>${esc(t.title || t.id)}</h1><dl class="props">${props}</dl></div>`
-    + `<div class="tabs">${tabs}</div>${body}</div>`;
+    + `<div class="bar"><div class="tabs">${tabs}</div>`
+    + `<button class="barid" data-copy="${esc(t.id)}" title="Copy the task ID: ${esc(t.id)}"><code>${esc(t.id)}</code><span class="copy">Copy</span></button></div>${body}</div>`;
   main.scrollTop = scroll;
+  layoutBar();
+}
+
+const bannerHeight = () => { const b = $("#main .banner"); return b ? b.offsetHeight : 0; };
+
+// The tab bar carries the task ID only while the one in the properties is scrolled out of view.
+function layoutBar() {
+  const main = $("#main"), id = $(".props [data-copy]");
+  if (!id) return;
+  const top = bannerHeight();
+  main.style.setProperty("--top", top + "px");
+  $(".bar").classList.toggle("showid", id.getBoundingClientRect().bottom <= main.getBoundingClientRect().top + top);
+}
+$("#main").addEventListener("scroll", layoutBar, { passive: true });
+new ResizeObserver(layoutBar).observe($("#main"));
+
+// Scrolled past the header, a newly chosen tab starts right under the pinned bar instead of back at the title.
+function scrollToTabStart() {
+  const main = $("#main"), bar = $(".bar");
+  const headEnd = $(".head").getBoundingClientRect().bottom - main.getBoundingClientRect().top + main.scrollTop;
+  main.scrollTop = Math.min(main.scrollTop, headEnd + parseFloat(getComputedStyle(bar).marginTop) - bannerHeight());
 }
 
 function fileUrl(name) {
@@ -512,7 +540,7 @@ function docView() {
 }
 
 async function copy(button) {
-  const text = button.dataset.copy;
+  const text = button.dataset.copy, label = button.querySelector(".copy") || button;
   try {
     await navigator.clipboard.writeText(text);
   } catch (e) {
@@ -522,19 +550,19 @@ async function copy(button) {
     document.execCommand("copy");
     area.remove();
   }
-  button.textContent = "Copied";
-  setTimeout(() => { button.textContent = "Copy"; }, 1200);
+  label.textContent = "Copied";
+  setTimeout(() => { label.textContent = "Copy"; }, 1200);
 }
 
 $("#main").addEventListener("click", (e) => {
-  const c = e.target.closest("button.copy");
+  const c = e.target.closest("[data-copy]");
   if (c) { copy(c); return; }
   const b = e.target.closest(".tabs button");
   if (b && !b.disabled) {
     tab = b.dataset.tab;
     if (doc) { doc = null; docText = null; history.replaceState(null, "", taskHash()); }
     renderTask();
-    $("#main").scrollTop = 0;
+    scrollToTabStart();
     return;
   }
   if (e.target.closest("button.back")) { closeDoc(); return; }
