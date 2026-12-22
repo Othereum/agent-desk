@@ -91,7 +91,7 @@ Claude  It was decided in D1 of 261016-login. Checking expiry on every request
 When you finish, Claude writes the final outcome into the state and marks the task done. The decisions stay with the task.
 
 ```
-You     Login is merged. Wrap it up and close the task.
+You     Login is merged.
 Claude  Wrote the final outcome (email login, refresh 5 minutes before expiry)
         into the state and marked the task done.
 ```
