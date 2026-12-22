@@ -98,6 +98,15 @@ class SessionStart(unittest.TestCase):
         self.assertIn("Warning: unexpected files in the 261016-ok folder (possibly sync conflict copies): state-PC2.md", context)
         self.assertNotIn("- 261016-bad", context)
 
+    def test_long_state_of_an_open_task_warns(self):
+        write_task(self.desk, "261016-long", body="가" * 8001)
+        write_task(self.desk, "261016-short", body="가" * 7000)
+        write_task(self.desk, "261016-closed", status="done", body="가" * 8001)
+        context = self.context()
+        self.assertIn("Warning: 261016-long: state.md is long", context)
+        self.assertNotIn("Warning: 261016-short", context)
+        self.assertNotIn("261016-closed", context)
+
     def test_missing_desk_folder(self):
         git(self.env, self.repo, "config", "agent-desk.dir", (self.base / "nowhere").as_posix())
         self.assertIn("points to does not exist", self.context())

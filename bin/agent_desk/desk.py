@@ -10,8 +10,9 @@ from .frontmatter import parse_frontmatter
 
 
 class Task:
-    def __init__(self, dir: Path, meta: dict, error: str = ""):
+    def __init__(self, dir: Path, meta: dict, error: str = "", state_length: int = 0):
         self.dir, self.meta, self.error = dir, meta, error
+        self.state_length = state_length  # characters in state.md
 
     @property
     def id(self) -> str:
@@ -48,11 +49,12 @@ def load_tasks(desk: Path) -> list[Task]:
             tasks.append(Task(d, {}, "no state.md"))
             continue
         try:
-            meta = parse_frontmatter(read_text(state))
+            text = read_text(state)
+            meta = parse_frontmatter(text)
         except (DeskError, OSError, UnicodeDecodeError) as e:
             tasks.append(Task(d, {}, f"cannot read the state.md frontmatter ({e})"))
             continue
-        task = Task(d, meta)
+        task = Task(d, meta, state_length=len(text))
         if task.status not in OPEN_STATUSES + CLOSED_STATUSES:
             task.error = f"status is not one of {', '.join(OPEN_STATUSES + CLOSED_STATUSES)} ({task.status or 'missing'})"
         tasks.append(task)

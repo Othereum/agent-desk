@@ -13,6 +13,7 @@ from .desk import Task, is_legacy, load_tasks, stray_files
 RULES_LINE = "Before using the desk (reading, recording or creating tasks), read the agent-desk:desk skill first."
 MIGRATE_LINE = ("The agent-desk data is in an older format. Suggest running `adesk migrate` to the user "
                 "(`--dry-run` shows the changes first).")
+LONG_STATE = 8000  # characters
 
 
 def session_start_context(payload: dict) -> str | None:
@@ -75,6 +76,9 @@ def warning_lines(tasks: list[Task]) -> list[str]:
             if strays:
                 lines.append(f"Warning: unexpected files in the {t.id} folder (possibly sync conflict copies): "
                              f"{', '.join(strays)}. Tell the user and ask whether to merge them.")
+            if t.state_length > LONG_STATE:
+                lines.append(f"Warning: {t.id}: state.md is long ({t.state_length:,} characters). If you work on this task, "
+                             "rewrite it as a short snapshot of now before adding to it, as the skill describes.")
     return lines
 
 
