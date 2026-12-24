@@ -220,12 +220,16 @@ function pickInitial() {
   showDesk(start, true);
 }
 
-// Switch to a desk and show its latest task in progress (or open task), if any.
+// Switch to a desk and show its latest top-level task in progress (or open task), if any.
+// A child counts as top-level once its parent is closed or gone, as in the list of open tasks.
 function showDesk(name, replace) {
   desk = name;
   if (name) store.set("desk", name);
   const d = findDesk(name);
-  const t = d && (d.tasks.filter((t) => t.status === "in_progress").pop() || d.tasks.filter((t) => t.open).pop());
+  const open = d ? d.tasks.filter((t) => t.open) : [];
+  const ids = new Set(open.map((t) => t.id));
+  const top = open.filter((t) => !ids.has(t.parent));
+  const t = top.filter((t) => t.status === "in_progress").pop() || top.pop();
   if (t) { select(name, t.id, replace); return; }
   sel = null;
   history.replaceState(null, "", location.pathname);
