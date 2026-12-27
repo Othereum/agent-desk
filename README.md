@@ -98,7 +98,7 @@ Claude  Wrote the final outcome (email login, refresh 5 minutes before expiry)
 
 ### Looking through tasks yourself
 
-You can see the task list and the records in the browser, along with the desks of other repositories kept next to this one. Changes to the records show up right away. The viewer keeps running in the background even while you look at other tabs, and opening it again reuses it.
+You can see the task list and the records in the browser, along with the desks of other repositories kept next to this one. Changes to the records show up right away. **Open questions** gathers what is waiting on your answer across all the tasks. The viewer keeps running in the background even while you look at other tabs, and opening it again reuses it.
 
 ```
 You     Open the desk.
@@ -150,7 +150,7 @@ The desk's records are all Markdown files that people can read and edit, kept in
 ```
 <desk folder>/
 └─ <id>/                  one task
-    ├─ state.md             state (rewritten; frontmatter: title · status · parent task · branches)
+    ├─ state.md             state (rewritten; frontmatter: title · status · parent task · branches · order)
     ├─ decisions.md         decisions (entries added)
     ├─ log.md               log (entries added; wrong ones fixed)
     └─ files/               attachments

@@ -36,6 +36,8 @@ When the user wants to look through the tasks themselves, run `adesk view`. It o
     - closed tasks: `done`, `cancelled`
   - `parent`: the parent task ID (one level only)
   - `branches`: `[a, b]`, the branches where this task's work is done; list only branches dedicated to this task, never shared ones such as the default branch
+  - `order`: optional, a number placing the task among those of the same status, lowest first (`2.5` fits between 2 and 3). Set it when the user settles which task comes before which; the session-start list and the viewer follow it, and tasks without one come after. Do not keep the order in a separate task. What a task waits for before it can start goes in its Next.
+- To point at another task, write its ID or link `../<task-id>/state.md`; the viewer turns both into links.
 
 ## Creating tasks
 
@@ -46,7 +48,8 @@ When the user wants to look through the tasks themselves, run `adesk view`. It o
   - It waits on something outside the session (an upstream PR, a release, another person) and has to be picked up later.
   - Findings, dead ends or rejected alternatives are building up that a later session would otherwise have to rediscover.
 
-  These are not tasks: work one session can finish, even if it is put off to the next session; a plan that fits in a short note; a to-do list.
+  These are not tasks: work one session can finish, even if it is put off to the next session; a plan that fits in a short note.
+- **Small items do not each become a task.** Put them where the repository already tracks such things (an issue tracker, a TODO file). If it has no such place and they would be lost, suggest one task that collects them, one line each: delete a line when it is done, and split an item off into its own task once it deserves one.
 - **Carry the conversation into a new task.** A task is usually created right after the discussion that led to it, and the next session gets only what is written down. When creating one, move what the discussion produced into its files: the goal and why the work is needed into Goal, any plan into Stages, directions already settled into decisions.md (if they pass the decision test), and findings and dead ends into log.md. A task holding only a title and a one-line goal makes the next session redo that discussion.
 - Set `status` to `in_progress` if work starts now, otherwise `todo`. If the work belongs under an open task, ask the user whether to make it a child and set `parent`.
 - What is not context for a task (facts that stay true after the task ends, ways of working) does not belong in the desk.
@@ -73,7 +76,7 @@ When the user wants to look through the tasks themselves, run `adesk view`. It o
   - Before saving, test every line outside Stages: if it were gone, would the next session act differently? If not, delete it. Lines listing what was committed or also done, how something was fixed, or which function changed are history.
   - Route what is not state: findings and work done outside the repository go in log.md, and how to build or run things is not desk material. An option the user rejected or had reverted goes in decisions.md only if it passes the decision test below; otherwise drop it.
   - What git shows right now (uncommitted changes, unpushed commits, the current branch) is not desk material; the next session checks git. Note it only when git on another machine cannot see it, such as commits that exist only on this machine.
-  - Open questions holds only questions waiting on the user; leave it empty when there are none.
+  - Open questions holds only what is waiting on the user; leave it empty when there are none. The viewer gathers this section from every open task on one page, finding it by the template's heading, so keep that heading (in English for a language without a template), write each question so it can be answered without opening the task, and do not collect questions in a separate task. Questions that need an answer come first; things to try or look at when convenient come after them, marked as such.
 
 ## decisions.md
 

@@ -136,7 +136,8 @@ def desks_json(root: Path, current: str | None) -> dict:
 
 def task_json(task: Task) -> dict:
     return {"id": task.id, "title": task.title, "status": task.status, "open": task.is_open,
-            "parent": task.parent, "branches": [str(b) for b in task.branches], "error": task.error}
+            "parent": task.parent, "branches": [str(b) for b in task.branches], "error": task.error,
+            "questions": task.questions if task.is_open and not task.error else ""}
 
 
 def find_task(root: Path, current: str | None, desk: str, task_id: str) -> Path | None:

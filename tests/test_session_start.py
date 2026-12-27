@@ -8,8 +8,9 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bin"))
 
+from agent_desk.desk import QUESTIONS_HEADINGS
 from agent_desk.hooks import display_path
-from helpers import child_env, git, init_repo, run, session_start, write_task
+from helpers import REPO, child_env, git, init_repo, run, session_start, write_task
 
 
 class SessionStart(unittest.TestCase):
@@ -48,6 +49,30 @@ class SessionStart(unittest.TestCase):
         self.assertEqual(len(nested), 1)
         self.assertIn("261016-login", nested[0])
         self.assertNotIn("261016-done (", context)
+
+    def test_listed_by_status_then_order_then_newest(self):
+        write_task(self.desk, "261016-a", status="todo")
+        write_task(self.desk, "261017-b", status="todo")
+        write_task(self.desk, "261016-c", status="todo", order="10")
+        write_task(self.desk, "261016-d", status="todo", order="2.5")
+        write_task(self.desk, "261016-e", status="on_hold", order="1")
+        write_task(self.desk, "261016-f", status="in_progress")
+        write_task(self.desk, "261016-g", status="todo", order="soon")
+        context = self.context()
+        ids = [ln.split()[1] for ln in context.splitlines() if ln.startswith("- ")]
+        self.assertEqual(ids, ["261016-f", "261016-d", "261016-c", "261017-b", "261016-g", "261016-a", "261016-e"])
+        self.assertIn("Warning: 261016-g: order is not a number (soon)", context)
+
+    def test_open_questions_are_marked(self):
+        for lang in ("en", "ko"):
+            template = (REPO / "templates" / lang / "state.md").read_text(encoding="utf-8")
+            body = template.split("---\n", 2)[2]
+            write_task(self.desk, f"261016-{lang}-empty", body=body)
+            asked = "\n".join(ln + "\n- A or B?" if ln[3:] in QUESTIONS_HEADINGS else ln for ln in body.splitlines())
+            write_task(self.desk, f"261016-{lang}-asked", body=asked)
+            context = self.context()
+            self.assertNotIn("open questions", self.lines_with(context, "- ", f"261016-{lang}-empty")[0])
+            self.assertIn("has open questions", self.lines_with(context, "- ", f"261016-{lang}-asked")[0])
 
     def test_head_names_desk_and_branch(self):
         head = self.context().splitlines()[0]

@@ -46,11 +46,11 @@ def init_repo(env: dict, path: Path, branch: str = "main") -> Path:
 
 
 def write_task(desk: Path, task_id: str, title: str = "t", status: str = "in_progress",
-               parent: str = "", branches: str = "[]", body: str = "## 목표\n") -> Path:
+               parent: str = "", branches: str = "[]", body: str = "## 목표\n", order: str = "") -> Path:
     d = desk / task_id
     d.mkdir(parents=True)
     (d / "state.md").write_text(f"---\ntitle: {title}\nstatus: {status}\nparent: {parent}\n"
-                                f"branches: {branches}\n---\n{body}", encoding="utf-8")
+                                f"branches: {branches}\n" + (f"order: {order}\n" if order else "") + f"---\n{body}", encoding="utf-8")
     return d
 
 

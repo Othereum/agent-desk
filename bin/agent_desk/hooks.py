@@ -65,6 +65,8 @@ def task_line(task: Task, branch: str | None, nested: bool) -> str:
         parts.append(f"parent {task.parent}")
     if branch and branch in task.branches:
         parts.append("on the current branch")
+    if task.questions:
+        parts.append("has open questions")
     return ("  - " if nested else "- ") + " · ".join(parts)
 
 
@@ -76,8 +78,11 @@ def warning_lines(tasks: list[Task]) -> list[str]:
             if strays:
                 lines.append(f"Warning: unexpected files in the {t.id} folder (possibly sync conflict copies): "
                              f"{', '.join(strays)}. Tell the user and ask whether to merge them.")
-            if t.state_length > LONG_STATE:
-                lines.append(f"Warning: {t.id}: state.md is long ({t.state_length:,} characters). If you work on this task, "
+            if t.meta.get("order") and t.order is None:
+                lines.append(f"Warning: {t.id}: order is not a number ({t.meta['order']}), so it is ignored. "
+                             "Tell the user and fix it.")
+            if len(t.state) > LONG_STATE:
+                lines.append(f"Warning: {t.id}: state.md is long ({len(t.state):,} characters). If you work on this task, "
                              "rewrite it as a short snapshot of now before adding to it, as the skill describes.")
     return lines
 

@@ -1,18 +1,25 @@
 """Reading a desk folder: one folder per task, holding state.md (frontmatter: title, status,
-parent, branches), decisions.md, log.md and files/."""
+parent, branches, order), decisions.md, log.md and files/."""
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from .core import FILES_DIR, OPEN_STATUSES, CLOSED_STATUSES, TASK_FILES, DeskError, read_text
 from .frontmatter import parse_frontmatter
 
+STATUS_ORDER = ("in_progress", "todo", "on_hold")
+# The heading of the section waiting on the user's answer, in each template language.
+QUESTIONS_HEADINGS = ("Open questions", "미해결 질문")
+_COMMENT = re.compile(r"<!--.*?-->", re.S)
+_QUESTIONS = re.compile(rf"^## +(?:{'|'.join(QUESTIONS_HEADINGS)})[ \t]*$(.*?)(?=^##? |\Z)", re.M | re.S | re.I)
+
 
 class Task:
-    def __init__(self, dir: Path, meta: dict, error: str = "", state_length: int = 0):
+    def __init__(self, dir: Path, meta: dict, error: str = "", state: str = ""):
         self.dir, self.meta, self.error = dir, meta, error
-        self.state_length = state_length  # characters in state.md
+        self.state = state  # the text of state.md
 
     @property
     def id(self) -> str:
@@ -36,14 +43,26 @@ class Task:
         return value if isinstance(value, list) else [value]
 
     @property
+    def order(self) -> float | None:
+        """Place among the tasks of the same status (lower first), None when unset or not a number."""
+        value = str(self.meta.get("order") or "")
+        return float(value) if re.fullmatch(r"-?\d+(\.\d+)?", value) else None
+
+    @property
+    def questions(self) -> str:
+        """The Markdown under the open questions heading, "" when nothing is waiting on the user."""
+        m = _QUESTIONS.search(_COMMENT.sub("", self.state))
+        return m.group(1).strip() if m else ""
+
+    @property
     def is_open(self) -> bool:
         return self.status in OPEN_STATUSES
 
 
 def load_tasks(desk: Path) -> list[Task]:
-    """Every task folder, sorted by id. A folder without a readable state.md comes back with an error."""
+    """Every task folder, in the order lists show them. A folder without a readable state.md comes back with an error."""
     tasks = []
-    for d in sorted(p for p in desk.iterdir() if p.is_dir() and not p.name.startswith(".")):
+    for d in (p for p in desk.iterdir() if p.is_dir() and not p.name.startswith(".")):
         state = d / "state.md"
         if not state.is_file():
             tasks.append(Task(d, {}, "no state.md"))
@@ -54,11 +73,22 @@ def load_tasks(desk: Path) -> list[Task]:
         except (DeskError, OSError, UnicodeDecodeError) as e:
             tasks.append(Task(d, {}, f"cannot read the state.md frontmatter ({e})"))
             continue
-        task = Task(d, meta, state_length=len(text))
+        task = Task(d, meta, state=text)
         if task.status not in OPEN_STATUSES + CLOSED_STATUSES:
             task.error = f"status is not one of {', '.join(OPEN_STATUSES + CLOSED_STATUSES)} ({task.status or 'missing'})"
         tasks.append(task)
-    return tasks
+    return in_order(tasks)
+
+
+def in_order(tasks: list[Task]) -> list[Task]:
+    """By status (unreadable tasks after the open ones, closed ones last), then `order`, then newest first."""
+    def key(t: Task):
+        if t.error:
+            return len(STATUS_ORDER), True, 0
+        if not t.is_open:
+            return len(STATUS_ORDER) + 1, True, 0
+        return STATUS_ORDER.index(t.status), t.order is None, t.order or 0
+    return sorted(sorted(tasks, key=lambda t: t.id, reverse=True), key=key)
 
 
 def stray_files(task: Task) -> list[str]:

@@ -52,6 +52,15 @@ aside { background: var(--panel); border-right: 1px solid var(--line); display: 
 .task .t { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task .m { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
 .task.closed .t { color: var(--muted); }
+.ask { color: var(--warn); background: var(--warn-bg); border-radius: 4px; padding: 0 6px; }
+.asks { display: block; width: calc(100% - 24px); margin: 4px 12px 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); text-align: left; cursor: pointer; }
+.asks:hover { border-color: var(--accent); }
+.asks.sel { background: var(--sel); border-color: var(--accent); }
+.asks span { float: right; }
+.asktask { margin-top: 28px; }
+.asktask h2 { font-size: 16px; line-height: 1.3; margin: 0 0 4px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+.asktask h2 a { color: inherit; text-decoration: none; }
+.asktask h2 a:hover { color: var(--accent); }
 .st { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
 .st::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .st.in_progress { color: var(--s-progress); } .st.todo { color: var(--s-todo); } .st.on_hold { color: var(--s-hold); }
@@ -137,7 +146,11 @@ const store = {
 let data = null, desk = null, filter = store.get("filter", "open"), query = "";
 let sel = null, tab = "state.md", taskData = null, desksText = "", taskText = "", offline = false, busy = false;
 // doc: the Markdown attachment shown in the Files tab; docText: null while loading, false if it is gone
-let doc = null, docText = null, inDoc = false;
+let doc = null, docText = null;
+// asking: the page gathering the desk's open questions is shown instead of a task (sel is null)
+let asking = false;
+// at: the task ({ desk, id }) and, inside an attachment, its path (doc) whose Markdown is being rendered
+let at = null;
 // openDirs: the Files tab's expanded folders (paths under files/); folders start collapsed for each task
 let openDirs = new Set();
 
@@ -160,11 +173,11 @@ async function tick() {
     if (text !== desksText) {
       desksText = text;
       data = JSON.parse(text);
-      if (!sel) pickInitial();
+      if (!sel && !asking) pickInitial();
       if (!findDesk(desk)) desk = data.desks.length ? data.desks[0].name : null;
       renderDesks();
       renderList();
-      if (sel) renderTask();
+      if (sel || asking) renderTask();
     }
     if (sel) {
       const rt = await fetch(`api/task?desk=${enc(sel.desk)}&id=${enc(sel.id)}`, { cache: "no-store" });
@@ -193,17 +206,15 @@ function setOffline(v) {
 
 // ---------------------------------------------------------------- selection
 
-// #<desk>/<task id>, or #<desk>/<task id>/files/<name> while an attachment is open
+// #<desk>/<task id>, #<desk>/<task id>/files/<name> while an attachment is open, or #<desk> for its open questions
 function parseHash(h) {
-  const m = decodeURIComponent(h).match(/^([^/]+)\/([^/]+)(?:\/files\/(.+))?$/);
-  return m && { desk: m[1], id: m[2], doc: m[3] || null };
+  const m = decodeURIComponent(h).match(/^([^/]+)(?:\/([^/]+)(?:\/files\/(.+))?)?$/);
+  return m && { desk: m[1], id: m[2] || null, doc: m[3] || null };
 }
 
-const docHash = (name) => "#" + enc(sel.desk) + "/" + enc(sel.id) + "/files/" + name.split("/").map(enc).join("/");
-
-function taskHash() {
-  return doc ? docHash(doc) : "#" + enc(sel.desk) + "/" + enc(sel.id);
-}
+const taskHash = (t) => "#" + enc(t.desk) + "/" + enc(t.id);
+const docHash = (t, name) => taskHash(t) + "/files/" + name.split("/").map(enc).join("/");
+const pageHash = () => (asking ? "#" + enc(desk) : doc ? docHash(sel, doc) : taskHash(sel));
 const isMd = (name) => /\.(md|markdown)$/i.test(name);
 
 function pickInitial() {
@@ -214,13 +225,14 @@ function pickInitial() {
     if (h.doc) { tab = "files"; doc = h.doc; }
     return;
   }
+  if (h && !h.id && findDesk(h.desk)) { desk = h.desk; asking = true; return; }
   // Opened without a repository (a desktop shortcut), the desk last looked at comes back first.
   const last = store.get("desk", null);
   const start = data.current || (findDesk(last) ? last : data.desks.length ? data.desks[0].name : null);
   showDesk(start, true);
 }
 
-// Switch to a desk and show its latest top-level task in progress (or open task), if any.
+// Switch to a desk and show its first open top-level task, if any.
 // A child counts as top-level once its parent is closed or gone, as in the list of open tasks.
 function showDesk(name, replace) {
   desk = name;
@@ -228,10 +240,10 @@ function showDesk(name, replace) {
   const d = findDesk(name);
   const open = d ? d.tasks.filter((t) => t.open) : [];
   const ids = new Set(open.map((t) => t.id));
-  const top = open.filter((t) => !ids.has(t.parent));
-  const t = top.filter((t) => t.status === "in_progress").pop() || top.pop();
+  const t = open.find((t) => !ids.has(t.parent));
   if (t) { select(name, t.id, replace); return; }
   sel = null;
+  asking = false;
   history.replaceState(null, "", location.pathname);
   renderDesks();
   renderList();
@@ -240,8 +252,8 @@ function showDesk(name, replace) {
 
 // The tab is kept in the history entry being left, so that Back returns to the tab a link was followed from.
 function navigate(replace) {
-  if (replace) history.replaceState(null, "", taskHash());
-  else history.pushState(null, "", taskHash());
+  if (replace) history.replaceState(null, "", pageHash());
+  else history.pushState(null, "", pageHash());
 }
 
 function select(deskName, id, replace, name = null) {
@@ -250,6 +262,7 @@ function select(deskName, id, replace, name = null) {
   desk = deskName;
   store.set("desk", deskName);
   sel = { desk: deskName, id };
+  asking = false;
   openDirs = new Set();
   tab = name ? "files" : "state.md";
   doc = name;
@@ -262,6 +275,22 @@ function select(deskName, id, replace, name = null) {
   renderTask();
   $("#main").scrollTop = 0;
   tick();
+}
+
+function showQuestions(deskName, replace) {
+  if (sel && !replace) history.replaceState({ tab }, "");
+  if (asking && deskName === desk) return;
+  desk = deskName;
+  store.set("desk", deskName);
+  sel = null;
+  asking = true;
+  doc = docText = taskData = null;
+  taskText = "";
+  navigate(replace);
+  renderDesks();
+  renderList();
+  renderTask();
+  $("#main").scrollTop = 0;
 }
 
 function openDoc(name, replace) {
@@ -279,13 +308,14 @@ function closeDoc() {
   history.replaceState({ tab }, "");
   doc = null;
   docText = null;
-  history.pushState({ tab: "files" }, "", taskHash());
+  history.pushState({ tab: "files" }, "", pageHash());
   renderTask();
 }
 
 window.addEventListener("popstate", (e) => {
   const h = parseHash(location.hash.slice(1));
   if (!h) return;
+  if (!h.id) { showQuestions(h.desk, true); return; }
   if (sel && sel.desk === h.desk && sel.id === h.id) {
     doc = h.doc;
     docText = null;
@@ -307,12 +337,6 @@ function visible(t) {
   return !query || (t.id + " " + t.title).toLowerCase().includes(query);
 }
 
-const RANK = { in_progress: 0, todo: 1, on_hold: 2, done: 4, cancelled: 4 };
-const rank = (t) => (t.error ? 3 : RANK[t.status] ?? 3);
-function order(a, b) {
-  return (rank(a) - rank(b)) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
-}
-
 function renderDesks() {
   const box = $("#desk");
   if (!data) return;
@@ -325,24 +349,27 @@ function renderList() {
   const d = data && findDesk(desk);
   if (!d) { $("#list").innerHTML = data ? '<div class="empty">No desks</div>' : ""; return; }
   if (d.legacy) { $("#list").innerHTML = '<div class="empty">Older data format: run adesk migrate</div>'; return; }
-  const shown = d.tasks.filter(visible).sort(order);
+  const shown = d.tasks.filter(visible);
   const ids = new Set(shown.map((t) => t.id));
+  const asks = d.tasks.filter((t) => t.questions).length;
+  const top = asks || asking ? `<button class="asks${asking ? " sel" : ""}">Open questions<span class="${asks ? "ask" : ""}">${asks}</span></button>` : "";
   let html = "";
   for (const t of shown) {
     if (t.parent && ids.has(t.parent)) continue;
     html += taskItem(d.name, t, false);
     for (const c of shown) if (c.parent === t.id) html += taskItem(d.name, c, true);
   }
-  $("#list").innerHTML = html || `<div class="empty">${query ? "No matches" : `No ${filter === "all" ? "" : filter + " "}tasks`}</div>`;
+  $("#list").innerHTML = top + (html || `<div class="empty">${query ? "No matches" : `No ${filter === "all" ? "" : filter + " "}tasks`}</div>`);
 }
 
 function taskItem(desk, t, child) {
   const on = sel && sel.desk === desk && sel.id === t.id;
   return `<button class="task${child ? " child" : ""}${on ? " sel" : ""}${t.open ? "" : " closed"}" data-desk="${esc(desk)}" data-id="${esc(t.id)}">`
-    + `<span class="t">${esc(t.title || t.id)}</span><span class="m">${statusHtml(t)}<span>${esc(t.id)}</span></span></button>`;
+    + `<span class="t">${esc(t.title || t.id)}</span><span class="m">${statusHtml(t)}<span>${esc(t.id)}</span>${t.questions ? '<span class="ask" title="Has open questions">?</span>' : ""}</span></button>`;
 }
 
 $("#list").addEventListener("click", (e) => {
+  if (e.target.closest(".asks")) { showQuestions(desk); return; }
   const item = e.target.closest(".task");
   if (item) select(item.dataset.desk, item.dataset.id);
 });
@@ -439,6 +466,12 @@ document.addEventListener("keydown", (e) => {
 function renderTask() {
   const main = $("#main");
   const banner = offline ? '<div class="banner">The viewer has stopped. Run <code>adesk view</code> again, or ask Claude to open the desk; this page reconnects by itself.</div>' : "";
+  if (asking) {
+    const scroll = main.scrollTop;
+    main.innerHTML = banner + questionsView();
+    main.scrollTop = scroll;
+    return;
+  }
   if (!sel) {
     main.innerHTML = banner + `<div class="placeholder">${data ? "Select a task." : "Loading…"}</div>`;
     return;
@@ -450,11 +483,11 @@ function renderTask() {
   }
   const scroll = main.scrollTop;
   if (doc) revealDirs(doc);
-  const taskLink = (x) => `<a href="#${enc(sel.desk)}/${enc(x.id)}" title="${esc(x.id)}">${esc(x.title || x.id)}</a>`;
+  const taskLink = (x) => `<a href="${taskHash({ desk: sel.desk, id: x.id })}" title="${esc(x.id)}">${esc(x.title || x.id)}</a>`;
   const rows = [["Status", statusHtml(t)], ["ID", `<code>${esc(t.id)}</code><button class="copy" data-copy="${esc(t.id)}" title="Copy the task ID">Copy</button>`]];
   if (t.parent) { const p = findTask(sel.desk, t.parent); rows.push(["Parent", p ? taskLink(p) : esc(t.parent)]); }
   if (t.branches.length) rows.push([t.branches.length > 1 ? "Branches" : "Branch", t.branches.map((b) => `<div><code>${esc(b)}</code></div>`).join("")]);
-  const children = findDesk(sel.desk).tasks.filter((c) => c.parent === t.id).sort(order);
+  const children = findDesk(sel.desk).tasks.filter((c) => c.parent === t.id);
   if (children.length) rows.push(["Subtasks", children.map((c) => `<div>${taskLink(c)} ${statusHtml(c)}</div>`).join("")]);
   const props = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
 
@@ -470,13 +503,23 @@ function renderTask() {
   else if (tab === "files" && doc) body += docView();
   else if (tab === "files") body += `<div class="files">${fileTree(att)}</div>`;
   else if (taskData.files[tab] === null) body += `<div class="placeholder">No ${esc(tab)}.</div>`;
-  else body += `<div class="md">${md(taskData.files[tab])}</div>`;
+  else body += `<div class="md">${render(taskData.files[tab], sel, null, tab === "state.md")}</div>`;
 
   main.innerHTML = banner + `<div class="doc"><div class="head"><h1>${esc(t.title || t.id)}</h1><dl class="props">${props}</dl></div>`
     + `<div class="bar"><div class="tabs">${tabs}</div>`
     + `<button class="barid" data-copy="${esc(t.id)}" title="Copy the task ID: ${esc(t.id)}"><code>${esc(t.id)}</code><span class="copy">Copy</span></button></div>${body}</div>`;
   main.scrollTop = scroll;
   layoutBar();
+}
+
+function questionsView() {
+  const d = data && findDesk(desk);
+  const tasks = d ? d.tasks.filter((t) => t.questions) : [];
+  return `<div class="doc"><div class="head"><h1>Open questions</h1></div>` + (tasks.map((t) => {
+    const ref = { desk, id: t.id };
+    return `<section class="asktask"><h2><a href="${taskHash(ref)}" title="${esc(t.id)}">${esc(t.title || t.id)}</a></h2>`
+      + `<div class="md">${render(t.questions, ref)}</div></section>`;
+  }).join("") || '<div class="empty">Nothing is waiting on you.</div>') + "</div>";
 }
 
 const bannerHeight = () => { const b = $("#main .banner"); return b ? b.offsetHeight : 0; };
@@ -499,13 +542,13 @@ function scrollToTabStart() {
   main.scrollTop = Math.min(main.scrollTop, headEnd + parseFloat(getComputedStyle(bar).marginTop) - bannerHeight());
 }
 
-function fileUrl(name) {
-  return `file?desk=${enc(sel.desk)}&id=${enc(sel.id)}&name=${enc(name)}`;
+function fileUrl(name, t = sel) {
+  return `file?desk=${enc(t.desk)}&id=${enc(t.id)}&name=${enc(name)}`;
 }
 
 // Markdown attachments open inside the viewer; anything else opens raw in a new tab.
-function attachmentLink(name, text) {
-  return isMd(name) ? `<a href="${docHash(name)}">${text}</a>` : `<a href="${fileUrl(name)}" target="_blank" rel="noopener">${text}</a>`;
+function attachmentLink(name, text, t = sel) {
+  return isMd(name) ? `<a href="${docHash(t, name)}">${text}</a>` : `<a href="${fileUrl(name, t)}" target="_blank" rel="noopener">${text}</a>`;
 }
 
 // Attachment paths (`/`-separated, sorted) as a tree: each folder's subfolders, then its files.
@@ -539,8 +582,7 @@ function docView() {
     + `<a href="${fileUrl(doc)}" target="_blank" rel="noopener">Open raw</a></div>`;
   if (docText === null) return head + '<div class="placeholder">Loading…</div>';
   if (docText === false) return head + `<div class="placeholder">No files/${esc(doc)}.</div>`;
-  inDoc = true;
-  try { return head + `<div class="md">${md(docText)}</div>`; } finally { inDoc = false; }
+  return head + `<div class="md">${render(docText, sel, doc)}</div>`;
 }
 
 async function copy(button) {
@@ -564,7 +606,7 @@ $("#main").addEventListener("click", (e) => {
   const b = e.target.closest(".tabs button");
   if (b && !b.disabled) {
     tab = b.dataset.tab;
-    if (doc) { doc = null; docText = null; history.replaceState(null, "", taskHash()); }
+    if (doc) { doc = null; docText = null; history.replaceState(null, "", pageHash()); }
     renderTask();
     scrollToTabStart();
     return;
@@ -581,7 +623,7 @@ $("#main").addEventListener("click", (e) => {
   if (a) {
     e.preventDefault();
     const h = parseHash(a.getAttribute("href").slice(1));
-    if (h) select(h.desk, h.id, false, h.doc);
+    if (h && h.id) select(h.desk, h.id, false, h.doc);
   }
 });
 
@@ -596,7 +638,14 @@ function isBlockStart(lines, i) {
     || /^\s*([-*_])(\s*\1){2,}\s*$/.test(l) || (/^\s*\|/.test(l) && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1]));
 }
 
-function md(src) {
+// The Markdown of a task's record, or of its attachment doc, with links resolved from there.
+function render(src, task, doc = null, hideEmpty = false) {
+  at = { ...task, doc };
+  try { return md(src, hideEmpty); } finally { at = null; }
+}
+
+// hideEmpty: leave out headings with nothing under them
+function md(src, hideEmpty = false) {
   const lines = src.replace(/\r\n?/g, "\n").replace(/<!--[\s\S]*?-->/g, "").split("\n");
   const out = [];
   let i = 0, m;
@@ -629,7 +678,7 @@ function md(src) {
       const items = [];
       while (i < lines.length) {
         const x = lines[i];
-        if ((m = x.match(LIST_ITEM))) { items.push({ ind: m[1].replace(/\t/g, "    ").length, ord: /\d/.test(m[2]), text: m[3] }); i++; }
+        if ((m = x.match(LIST_ITEM))) { items.push({ ind: m[1].replace(/\t/g, "    ").length, num: /\d/.test(m[2]) ? parseInt(m[2], 10) : null, text: m[3] }); i++; }
         else if (!x.trim() && i + 1 < lines.length && LIST_ITEM.test(lines[i + 1])) i++;
         else if (/^\s+\S/.test(x)) { items[items.length - 1].text += " " + x.trim(); i++; }
         else break;
@@ -642,14 +691,25 @@ function md(src) {
       out.push(`<p>${buf.map(inline).join("<br>")}</p>`);
     }
   }
-  return out.join("\n");
+  return (hideEmpty ? withoutEmptySections(out) : out).join("\n");
+}
+
+function withoutEmptySections(blocks) {
+  const level = (b) => { const m = b && b.match(/^<h([1-6])>/); return m ? +m[1] : 0; };
+  const kept = [];
+  for (const b of [...blocks].reverse()) {
+    const next = kept[0];
+    if (level(b) && (!next || (level(next) && level(next) <= level(b)))) continue;
+    kept.unshift(b);
+  }
+  return kept;
 }
 
 function listHtml(items) {
   let idx = 0;
   function level(ind) {
-    const tag = items[idx].ord ? "ol" : "ul";
-    let h = `<${tag}>`;
+    const num = items[idx].num, tag = num === null ? "ul" : "ol";
+    let h = num === null || num === 1 ? `<${tag}>` : `<ol start="${num}">`;
     while (idx < items.length && items[idx].ind >= ind) {
       if (items[idx].ind > ind) { h += level(items[idx].ind); continue; }
       const text = items[idx++].text.replace(/^\[([ xX])\]\s+/, (_, c) => (c === " " ? "☐ " : "☑ "));
@@ -680,37 +740,43 @@ function inline(s) {
 function link(url, text) {
   const raw = url.replace(/&amp;/g, "&");
   if (/^(https?:|mailto:)/i.test(raw)) return `<a href="${url}" target="_blank" rel="noopener noreferrer">${text}</a>`;
-  const name = sel && attachmentPath(raw.replace(/^\.\//, ""));
-  return name ? attachmentLink(name, text) : text;
+  const target = recordPath(raw);
+  if (!target) return text;
+  const t = { desk: at.desk, id: target.id };
+  if (target.name) return attachmentLink(target.name, text, t);
+  const task = findTask(t.desk, t.id);
+  return task && t.id !== at.id ? `<a href="${taskHash(t)}" title="${esc(task.title)}">${text}</a>` : text;
 }
 
-// The path under files/ a relative link points at: files/... from the task folder, and inside an
-// attachment any other relative path from that attachment's folder. null when it leaves files/.
-function attachmentPath(rel) {
-  let base;
-  if (rel.startsWith("files/")) { base = []; rel = rel.slice(6); }
-  else if (inDoc) base = doc.split("/").slice(0, -1);
-  else return null;
-  if (/[:#?]/.test(rel) || rel.startsWith("/")) return null;
+// What a relative link points at within the desk: { id, name } for an attachment (name: its path under
+// files/), { id } for a task's folder or record file. null for anything else. Inside an attachment,
+// files/... still counts from the task folder and any other path from the attachment's folder.
+function recordPath(rel) {
+  rel = rel.replace(/#.*$/, "");
+  if (!rel || /[:?]/.test(rel) || rel.startsWith("/")) return null;
   try { rel = decodeURIComponent(rel); } catch (e) {}
+  const path = [at.id];
+  if (at.doc && !/^(\.\/)?files\//.test(rel)) path.push("files", ...at.doc.split("/").slice(0, -1));
   for (const part of rel.split("/")) {
-    if (part === "..") { if (!base.length) return null; base.pop(); }
-    else if (part && part !== ".") base.push(part);
+    if (part === "..") { if (!path.length) return null; path.pop(); }
+    else if (part && part !== ".") path.push(part);
   }
-  return base.length ? base.join("/") : null;
+  const [id, first, ...rest] = path;
+  if (first === "files" && rest.length) return { id, name: rest.join("/") };
+  return id && !rest.length && (!first || TABS.some(([f]) => f === first)) ? { id } : null;
 }
 
 // Task IDs of the same desk written in the records become links, outside tags and existing links.
 function taskLinks(s) {
-  const desk = sel && findDesk(sel.desk);
+  const desk = findDesk(at.desk);
   if (!desk) return s;
   const titles = new Map(desk.tasks.map((t) => [t.id, t.title]));
   let inLink = 0;
   return s.split(/(<[^>]+>)/).map((part) => {
     if (part.startsWith("<")) { if (/^<a\b/.test(part)) inLink++; else if (part === "</a>") inLink--; return part; }
     if (inLink) return part;
-    return part.replace(/\b\d{6}-[a-z0-9][a-z0-9-]*/g, (id) => titles.has(id) && id !== sel.id
-      ? `<a href="#${enc(sel.desk)}/${enc(id)}" title="${esc(titles.get(id))}">${id}</a>` : id);
+    return part.replace(/\b\d{6}-[a-z0-9][a-z0-9-]*/g, (id) => titles.has(id) && id !== at.id
+      ? `<a href="${taskHash({ desk: at.desk, id })}" title="${esc(titles.get(id))}">${id}</a>` : id);
   }).join("");
 }
 
