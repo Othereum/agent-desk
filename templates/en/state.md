@@ -20,7 +20,7 @@ branches: []
 <!-- What to do now in the current stage. Finished items do not stay here -->
 
 ## Open questions
-<!-- What is waiting on the user's answer -->
+<!-- Only what is stuck now until the user answers. What can be settled later goes under Next -->
 
 ## Key files
 <!-- Files the current work opens -->
