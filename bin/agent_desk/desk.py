@@ -10,10 +10,10 @@ from .core import FILES_DIR, OPEN_STATUSES, CLOSED_STATUSES, TASK_FILES, DeskErr
 from .frontmatter import parse_frontmatter
 
 STATUS_ORDER = ("in_progress", "todo", "on_hold")
-# The heading of the section waiting on the user's answer, in each template language.
+# The headings of the state.md sections waiting on the user, in each template language.
 QUESTIONS_HEADINGS = ("Open questions", "미해결 질문")
+CONVENIENT_HEADINGS = ("When convenient", "편할 때 볼 것")
 _COMMENT = re.compile(r"<!--.*?-->", re.S)
-_QUESTIONS = re.compile(rf"^## +(?:{'|'.join(QUESTIONS_HEADINGS)})[ \t]*$(.*?)(?=^##? |\Z)", re.M | re.S | re.I)
 
 
 class Task:
@@ -50,8 +50,17 @@ class Task:
 
     @property
     def questions(self) -> str:
-        """The Markdown under the open questions heading, "" when nothing is waiting on the user."""
-        m = _QUESTIONS.search(_COMMENT.sub("", self.state))
+        """What is stuck until the user answers, as Markdown; "" when nothing is."""
+        return self._section(QUESTIONS_HEADINGS)
+
+    @property
+    def convenient(self) -> str:
+        """What the user can answer or try at any time, with nothing stuck on it, as Markdown; "" when nothing is."""
+        return self._section(CONVENIENT_HEADINGS)
+
+    def _section(self, headings: tuple[str, ...]) -> str:
+        m = re.search(rf"^## +(?:{'|'.join(headings)})[ \t]*$(.*?)(?=^##? |\Z)", _COMMENT.sub("", self.state),
+                      re.M | re.S | re.I)
         return m.group(1).strip() if m else ""
 
     @property

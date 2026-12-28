@@ -100,12 +100,15 @@ class Server(unittest.TestCase):
         self.assertEqual(task["attachments"], ["trace.txt"])
         self.assertEqual(self.get("/tok/file?desk=myapp&id=261016-login&name=trace.txt"), (200, b"evidence"))
 
-    def test_questions_of_open_tasks(self):
-        body = "## Open questions\n<!-- hint -->\n1. A or B?\n\n### Later\n- try it\n\n## Links\n- x\n"
+    def test_what_waits_on_the_user_in_open_tasks(self):
+        body = ("## Open questions\n<!-- hint -->\n1. A or B?\n\n### More\n- C?\n\n"
+                "## When convenient\n<!-- hint -->\n- try it\n\n## Links\n- x\n")
         write_task(self.root / "myapp", "261017-ask", body=body)
         write_task(self.root / "myapp", "261017-closed", status="done", body=body)
-        tasks = {t["id"]: t["questions"] for t in json.loads(self.get("/tok/api/desks")[1])["desks"][0]["tasks"]}
-        self.assertEqual(tasks, {"261017-ask": "1. A or B?\n\n### Later\n- try it", "261017-closed": "", "261016-login": ""})
+        tasks = {t["id"]: (t["questions"], t["convenient"])
+                 for t in json.loads(self.get("/tok/api/desks")[1])["desks"][0]["tasks"]}
+        self.assertEqual(tasks, {"261017-ask": ("1. A or B?\n\n### More\n- C?", "- try it"),
+                                 "261017-closed": ("", ""), "261016-login": ("", "")})
 
     def test_attachments_in_subfolders(self):
         (self.task / "files" / "shots" / "v2").mkdir(parents=True)

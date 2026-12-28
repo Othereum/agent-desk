@@ -8,7 +8,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bin"))
 
-from agent_desk.desk import QUESTIONS_HEADINGS
+from agent_desk.desk import CONVENIENT_HEADINGS, QUESTIONS_HEADINGS
 from agent_desk.hooks import display_path
 from helpers import REPO, child_env, git, init_repo, run, session_start, write_task
 
@@ -68,11 +68,14 @@ class SessionStart(unittest.TestCase):
             template = (REPO / "templates" / lang / "state.md").read_text(encoding="utf-8")
             body = template.split("---\n", 2)[2]
             write_task(self.desk, f"261016-{lang}-empty", body=body)
-            asked = "\n".join(ln + "\n- A or B?" if ln[3:] in QUESTIONS_HEADINGS else ln for ln in body.splitlines())
-            write_task(self.desk, f"261016-{lang}-asked", body=asked)
+            for name, headings in (("asked", QUESTIONS_HEADINGS), ("later", CONVENIENT_HEADINGS)):
+                filled = "\n".join(ln + "\n- A or B?" if ln[3:] in headings else ln for ln in body.splitlines())
+                self.assertIn("- A or B?", filled)
+                write_task(self.desk, f"261016-{lang}-{name}", body=filled)
             context = self.context()
-            self.assertNotIn("open questions", self.lines_with(context, "- ", f"261016-{lang}-empty")[0])
             self.assertIn("has open questions", self.lines_with(context, "- ", f"261016-{lang}-asked")[0])
+            for name in ("empty", "later"):
+                self.assertNotIn("open questions", self.lines_with(context, "- ", f"261016-{lang}-{name}")[0])
 
     def test_head_names_desk_and_branch(self):
         head = self.context().splitlines()[0]
