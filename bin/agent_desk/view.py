@@ -47,7 +47,11 @@ def run(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="adesk view",
         description="Open a live, read-only view of the desks in the browser. Without FOLDER, shows "
-                    "every desk in the folder that holds this repository's desk.")
+                    "every desk in the folder that holds this repository's desk.",
+        epilog="To remove an entry made with --shortcut, delete it from the start menu or the desktop: "
+               "'Agent Desk (...).lnk' in the Programs folder on Windows, 'Agent Desk (...).app' in ~/Applications "
+               "on macOS, 'agent-desk-*.desktop' in ~/.local/share/applications elsewhere. An entry made with "
+               "--name has that name.")
     parser.add_argument("folder", nargs="?", metavar="FOLDER",
                         help="a desk folder, or a folder holding desk folders")
     parser.add_argument("--no-open", action="store_true", help="print the address without opening a browser")
