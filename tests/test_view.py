@@ -110,6 +110,20 @@ class Server(unittest.TestCase):
         self.assertEqual(tasks, {"261017-ask": ("1. A or B?\n\n### More\n- C?", "- try it"),
                                  "261017-closed": ("", ""), "261016-login": ("", "")})
 
+    def test_places_count_per_status_and_parent(self):
+        desk = self.root / "myapp"
+        write_task(desk, "261017-second", status="todo", order="2.5")
+        write_task(desk, "261017-first", status="todo", order="2")
+        write_task(desk, "261017-unordered", status="todo")
+        write_task(desk, "261017-held", status="on_hold", order="7")
+        write_task(desk, "261017-child", status="todo", parent="261016-login", order="9")
+        write_task(desk, "261017-orphan", status="todo", parent="261017-closed", order="3")
+        write_task(desk, "261017-closed", status="done", order="1")
+        tasks = json.loads(self.get("/tok/api/desks")[1])["desks"][0]["tasks"]
+        self.assertEqual({t["id"]: t["rank"] for t in tasks if t["rank"]},
+                         {"261017-first": 1, "261017-second": 2, "261017-orphan": 3, "261017-held": 1,
+                          "261017-child": 1})
+
     def test_attachments_in_subfolders(self):
         (self.task / "files" / "shots" / "v2").mkdir(parents=True)
         (self.task / "files" / "shots" / "v2" / "a.png").write_bytes(b"png")

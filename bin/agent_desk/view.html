@@ -45,8 +45,14 @@ aside { background: var(--panel); border-right: 1px solid var(--line); display: 
 .tools select { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; font-weight: 600; }
 .list { overflow-y: auto; flex: 1; padding: 6px 0 16px; }
 .empty { color: var(--muted); padding: 8px 12px; font-size: 13px; }
-.task { display: block; width: 100%; border: 0; background: transparent; text-align: left; padding: 5px 12px; cursor: pointer; }
+.group { padding: 10px 12px 2px; font-weight: 600; }
+.group:first-child, .asks + .group { padding-top: 2px; }
+.task { display: flex; width: 100%; border: 0; background: transparent; text-align: left; padding: 5px 12px; cursor: pointer; }
 .task.child { padding-left: 30px; }
+/* The place column is there only on a desk that has places, so titles line up with and without one. */
+.task .n { display: none; flex: none; width: 22px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.list.ranked .task .n { display: block; }
+.task .b { flex: 1; min-width: 0; }
 .task:hover { background: color-mix(in srgb, var(--sel) 50%, transparent); }
 .task.sel { background: var(--sel); }
 .task .t { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -70,6 +76,7 @@ aside { background: var(--panel); border-right: 1px solid var(--line); display: 
 .st { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
 .st::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .st.in_progress { color: var(--s-progress); } .st.todo { color: var(--s-todo); } .st.on_hold { color: var(--s-hold); }
+.st.closed { color: var(--s-cancel); }
 .st.done { color: var(--s-done); } .st.cancelled { color: var(--s-cancel); } .st.bad { color: var(--warn); }
 main { overflow-y: auto; min-width: 0; }
 .banner { position: sticky; top: 0; z-index: 2; background: var(--warn-bg); color: var(--warn); padding: 8px 24px; font-size: 13px; }
@@ -144,6 +151,7 @@ main { overflow-y: auto; min-width: 0; }
 <script>
 const POLL_MS = __POLL_MS__;
 const STATUS = { in_progress: "in progress", todo: "todo", on_hold: "on hold", done: "done", cancelled: "cancelled" };
+const GROUPS = { in_progress: "In progress", todo: "Todo", on_hold: "On hold", closed: "Closed", bad: "Invalid" };
 const TABS = [["state.md", "State"], ["decisions.md", "Decisions"], ["log.md", "Log"]];
 const store = {
   get(k, d) { try { const v = localStorage.getItem("adesk-view." + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -353,6 +361,7 @@ $("#desk").addEventListener("change", (e) => showDesk(e.target.value));
 
 function renderList() {
   const d = data && findDesk(desk);
+  $("#list").classList.toggle("ranked", !!d && d.tasks.some((t) => t.rank));
   if (!d) { $("#list").innerHTML = data ? '<div class="empty">No desks</div>' : ""; return; }
   if (d.legacy) { $("#list").innerHTML = '<div class="empty">Older data format: run adesk migrate</div>'; return; }
   const shown = d.tasks.filter(visible);
@@ -361,19 +370,30 @@ function renderList() {
   const top = now || later || asking ? `<button class="asks${asking ? " sel" : ""}">Waiting on you`
     + (later ? `<span class="later" title="Tasks with something for when convenient">${later}</span>` : "")
     + (now ? `<span class="ask" title="Tasks with open questions">${now}</span>` : "") + "</button>" : "";
-  let html = "";
+  const openIds = new Set(d.tasks.filter((t) => t.open).map((t) => t.id));
+  // A place is shown only where it was counted: under an open parent, or else at the top level.
+  const item = (t, child) => taskItem(d.name, t, child, child === openIds.has(t.parent) ? t.rank : null);
+  let html = "", group = "";
   for (const t of shown) {
     if (t.parent && ids.has(t.parent)) continue;
-    html += taskItem(d.name, t, false);
-    for (const c of shown) if (c.parent === t.id) html += taskItem(d.name, c, true);
+    const g = t.error ? "bad" : t.open ? t.status : "closed";
+    // The list comes sorted by status, so a heading goes wherever the group changes.
+    if (g !== group && !(g === "closed" && filter === "closed")) {
+      html += `<div class="group"><span class="st ${esc(g)}">${esc(GROUPS[g])}</span></div>`;
+    }
+    group = g;
+    html += item(t, false);
+    for (const c of shown) if (c.parent === t.id) html += item(c, true);
   }
   $("#list").innerHTML = top + (html || `<div class="empty">${query ? "No matches" : `No ${filter === "all" ? "" : filter + " "}tasks`}</div>`);
 }
 
-function taskItem(desk, t, child) {
+function taskItem(desk, t, child, rank) {
   const on = sel && sel.desk === desk && sel.id === t.id;
+  // An open top-level task's status is its group's heading.
+  const status = child || !t.open || t.error ? statusHtml(t) : "";
   return `<button class="task${child ? " child" : ""}${on ? " sel" : ""}${t.open ? "" : " closed"}" data-desk="${esc(desk)}" data-id="${esc(t.id)}">`
-    + `<span class="t">${esc(t.title || t.id)}</span><span class="m">${statusHtml(t)}<span>${esc(t.id)}</span>${t.questions ? '<span class="ask" title="Has open questions">?</span>' : ""}</span></button>`;
+    + `<span class="n">${rank || ""}</span><span class="b"><span class="t">${esc(t.title || t.id)}</span><span class="m">${status}<span>${esc(t.id)}</span>${t.questions ? '<span class="ask" title="Has open questions">?</span>' : ""}</span></span></button>`;
 }
 
 $("#list").addEventListener("click", (e) => {

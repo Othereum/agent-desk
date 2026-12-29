@@ -100,6 +100,19 @@ def in_order(tasks: list[Task]) -> list[Task]:
     return sorted(sorted(tasks, key=lambda t: t.id, reverse=True), key=key)
 
 
+def ranks(tasks: list[Task]) -> dict[str, int]:
+    """The place (1, 2, ...) of each open task that has an `order`, given tasks as in_order returns them.
+    Places count per status, among the subtasks of one open parent or among the other open tasks."""
+    open_ids = {t.id for t in tasks if t.is_open and not t.error}
+    counts: dict[tuple[str, str], int] = {}
+    places = {}
+    for t in tasks:
+        if t.id in open_ids and t.order is not None:
+            group = (t.parent if t.parent in open_ids else "", t.status)
+            places[t.id] = counts[group] = counts.get(group, 0) + 1
+    return places
+
+
 def stray_files(task: Task) -> list[str]:
     """What the task folder holds besides its files and the attachments folder: a sync conflict
     copy, or a file put in the wrong place (a folder ends with /)."""

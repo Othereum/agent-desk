@@ -32,7 +32,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .core import FILES_DIR, TASK_FILES, DeskError, desk_dir, native_path, read_text
-from .desk import Task, is_legacy, load_tasks, stray_files
+from .desk import Task, is_legacy, load_tasks, ranks, stray_files
 from .frontmatter import split_frontmatter
 
 POLL_MS = 2000
@@ -134,14 +134,16 @@ def desks_json(root: Path, current: str | None) -> dict:
         if is_legacy(folder):
             desks.append({"name": name, "legacy": True, "tasks": []})
             continue
-        desks.append({"name": name, "legacy": False, "tasks": [task_json(t) for t in load_tasks(folder)]})
+        tasks = load_tasks(folder)
+        places = ranks(tasks)
+        desks.append({"name": name, "legacy": False, "tasks": [task_json(t, places.get(t.id)) for t in tasks]})
     return {"root": root.as_posix(), "current": current, "desks": desks}
 
 
-def task_json(task: Task) -> dict:
+def task_json(task: Task, rank: int | None) -> dict:
     live = task.is_open and not task.error
     return {"id": task.id, "title": task.title, "status": task.status, "open": task.is_open,
-            "parent": task.parent, "branches": [str(b) for b in task.branches], "error": task.error,
+            "parent": task.parent, "rank": rank, "branches": [str(b) for b in task.branches], "error": task.error,
             "questions": task.questions if live else "", "convenient": task.convenient if live else ""}
 
 
